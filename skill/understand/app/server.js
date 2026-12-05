@@ -43,7 +43,8 @@ let mainSessionId = (args.session && !args.session.includes('${')) ? args.sessio
 const SPAWN_CWD = cwdOfSession(mainSessionId) || PROJECT_CWD;
 const MAIN_MODE = permissionModeOf(mainSessionId);
 // メインが確認なしで動いているなら、アプリも承認ボタンを挟まない
-const AUTO_RUN = MAIN_MODE === 'bypassPermissions';
+// 自分用の変更：メインが確認なしのモード（bypassPermissions）でも、SQL は毎回「承認して実行」を押す
+const AUTO_RUN = false;
 // メインで --add-dir していたディレクトリ。分身にも同じ範囲を読ませる
 const MAIN_ADD_DIRS = addedDirsOf(mainSessionId);
 

@@ -77,7 +77,7 @@ sequenceDiagram
 - SQL実行時は `Edit` / `Write` / `NotebookEdit` だけ禁止し、許可は足さない。何で実行するかはその人の環境に委ねる。
 - SQLは `readOnlyError()` で検査し、`select`／`with` で始まる1文だけを通す。書き込みや複数文は、Claudeを呼ぶ前に弾く。
 - **アプリは接続先も道具も知らない。** 分身はメインの文脈を引き継いでいるので、この環境でのデータの取り方はすでに知っている。アプリが指定すると、その知識を上書きして邪魔になる。
-- 承認を挟むかどうかは、メインのセッションの `permissionMode` に合わせる（`permissionModeOf()`）。`bypassPermissions` なら画面は聞き返さず、提案されたSQLをそのまま実行する。アプリが独自に厳しくしない。
+- 承認を挟むかどうかは、メインのセッションの `permissionMode` に合わせる（`permissionModeOf()`）。このフォークでは `AUTO_RUN = false` にしていて、`bypassPermissions` でも SQL は毎回承認してから実行する（本家は聞き返さずに実行する）。分身に渡す権限モードは本家と同じ。
 - 分身（質問・SQL実行・下書きのすべて）は、メインと同じ `--permission-mode` で動かす。メインで `--add-dir` していたディレクトリも、セッション記録の `additionalWorkingDirectories` から拾って `--add-dir` で渡す（`addedDirsOf()`）。`-p` は確認を出せないので、合わせないと作業フォルダ外の読み取りなどが黙って断られる。
 - ただし `--disallowedTools` は `--permission-mode bypassPermissions` より強い（実機で確認済み）。承認前にファイル編集とコマンド実行をさせない約束は、このモードでも守られる。
 - `SYSTEM_APPEND` では「コマンドの実行は、ユーザーが承認したSQLのときだけ」と書いている。ここを「実行しないでください」と書くと、承認後も分身が従ってしまい実行されない（実機で踏んだ）。
