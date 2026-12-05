@@ -210,7 +210,7 @@ function rawRequest(s, host, body) {
     const bypass = fakeSession('bypassPermissions');
     let s = await startServer(bypass.id);
     let init = await fetch(s.base + '/api/init', { headers: { 'X-Understand-Token': s.token } }).then((r) => r.json());
-    ok('bypassPermissions なら確認なしにする', init.autoRun === true, JSON.stringify(init.autoRun));
+    ok('bypassPermissions でも承認ボタンを残す（自分用の変更）', init.autoRun === false, JSON.stringify(init.autoRun));
     await post(s, '/api/runsql', { sessionId: 'x', sql: 'select 1' });
     let d = JSON.parse(fs.readFileSync(s.dump, 'utf8'));
     ok('分身にも同じモードを渡す', (d.permissionMode || []).includes('bypassPermissions'), JSON.stringify(d.permissionMode));
