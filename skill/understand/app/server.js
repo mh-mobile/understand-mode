@@ -10,6 +10,7 @@ const fs = require('fs');
 const path = require('path');
 const os = require('os');
 const { spawn, execFile } = require('child_process');
+const artitail = require('./artitail');
 
 // ---------- 引数と設定 ----------
 const args = parseArgs(process.argv.slice(2));
@@ -302,7 +303,7 @@ const server = http.createServer(async (req, res) => {
         const j = JSON.parse(fs.readFileSync(path.join(WORK_DIR, 'stickies.json'), 'utf8'));
         if (Array.isArray(j)) stickies = j.slice(0, 5).filter((s) => s && typeof s.text === 'string');
       } catch (_) {}
-      return send(res, 200, { markdown, title, stickies, hasSession: !!mainSessionId, project: path.basename(PROJECT_CWD), autoRun: AUTO_RUN });
+      return send(res, 200, { markdown, title, stickies, hasSession: !!mainSessionId, project: path.basename(PROJECT_CWD), autoRun: AUTO_RUN, artitail: !!artitail.baseUrl() });
     }
 
     if (req.method === 'POST' && url.pathname === '/api/ask') {
@@ -361,6 +362,12 @@ const server = http.createServer(async (req, res) => {
       ].join('\n');
       const result = await runClaude({ prompt, disallowedTools: ASK_DISALLOWED });
       return send(res, 200, result);
+    }
+
+    // 書き出したボードを ArtiTail に送る（~/.understand-mode/artitail-url があるときだけ。中身は artitail.js）
+    if (req.method === 'POST' && url.pathname === '/api/artitail') {
+      const b = await readBody(req);
+      return send(res, 200, await artitail.send(b.html, b.title));
     }
 
     if (req.method === 'POST' && url.pathname === '/api/return') {
