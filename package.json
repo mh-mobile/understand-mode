@@ -10,7 +10,9 @@
     "link": "bash dev/link-skill.sh",
     "pr-demo": "bash dev/make-pr-demo.sh",
     "test:figures": "node dev/test-figures.js",
-    "test:overview": "node dev/test-overview.js"
+    "test:overview": "node dev/test-overview.js",
+    "test:export": "node dev/test-export.js",
+    "test:artitail": "node dev/test-artitail.js"
   },
   "devDependencies": {
     "playwright": "^1.48.0"

@@ -41,7 +41,10 @@
   <button id="btn-zoom-out" aria-label="縮小">－</button>
   <span id="zoom-label">100%</span>
   <button id="btn-zoom-in" aria-label="拡大">＋</button>
+  <button id="btn-export" title="読むだけのHTMLを1枚、ダウンロードに保存します">書き出す</button>
+  <button id="btn-artitail" hidden>ArtiTail に送る</button>
 </div>
+<div id="notice" class="notice" role="status" hidden></div>
 
 <div id="sel-menu" role="menu" aria-label="選択した箇所へのアクション" hidden>
   <button data-action="question" class="primary">質問する</button>
@@ -64,7 +67,8 @@
       <button id="btn-draft" class="btn-outline">選んだ付箋から下書きを作る</button>
     </div>
     <textarea id="ret-text" rows="7" placeholder="例：理解できた。本筋に1点だけ反映してほしい…"></textarea>
-    <p class="muted small">送ると、付箋と会話はすべて破棄されます。</p>
+    <p class="muted small">送ると、付箋と会話はすべて破棄されます。
+      <label class="ret-export"><input type="checkbox" id="ret-export"> 書き出してから閉じる</label></p>
     <div class="row end">
       <button id="btn-ret-back" class="btn-outline">ボードに戻る</button>
       <button id="btn-ret-none" class="btn-outline">何も返さず閉じる</button>

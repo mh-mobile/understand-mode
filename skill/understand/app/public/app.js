@@ -16,6 +16,8 @@ let selCtx = null;
 let mmSeq = 0;
 // メインが確認なしで動いているか。/api/init で届く
 let autoRun = false;
+// 書き出すファイルの名前とページの題名に使う
+let boardTitle = '';
 
 const board = $('#board'), world = $('#world'), wires = $('#wires');
 const mainCard = $('#main-card'), mainBody = $('#main-body');
@@ -70,6 +72,8 @@ async function init() {
     }
   });
   autoRun = !!data.autoRun;
+  boardTitle = data.title || data.project || '';
+  $('#btn-artitail').hidden = !data.artitail; // ~/.understand-mode/artitail-url があるときだけ
   $('#project').textContent = data.title || (data.project ? `プロジェクト：${data.project}` : '');
   if (!data.hasSession) $('#project').textContent += '（メインのセッションが見つかりません）';
   restore();
@@ -338,6 +342,7 @@ function setPending(d) {
   const p = $('#pending');
   p.hidden = pendingCount <= 0;
   p.textContent = pendingCount > 1 ? `Claudeが考えています…（${pendingCount}）` : 'Claudeが考えています…';
+  refreshExport();
 }
 
 function anchorFor(st) {
@@ -891,6 +896,109 @@ $('#btn-zoom-in').onclick = () => setZoom(S.zoom * 1.2);
 $('#btn-zoom-out').onclick = () => setZoom(S.zoom / 1.2);
 $('#btn-fold-all').onclick = () => { S.order.forEach((k) => { if (!S.stickies[k].impact) S.stickies[k].folded = true; }); renderAll(); };
 
+// ---------------- 書き出す・ArtiTail に送る ----------------
+// 読むだけのHTMLを1枚作る。図もグラフも描き終えたSVGのまま写すので、スクリプトもライブラリも入らない。
+// 付箋はふだんタブを閉じれば消えるが、これはファイルとして残る。だから押したときだけ作る。
+const EXPORT_CSS = (w) => `
+body.export { overflow: auto; height: auto; }
+.export #topbar { position: sticky; top: 0; left: 0; }
+.export #board { position: relative; inset: auto; overflow: visible; cursor: auto; width: max-content; min-width: 100%; }
+.export #world { position: relative; }
+.export mark.anc { cursor: auto; }
+/* ボードより狭い画面（iPhone、ArtiTail の右側の枠）では、本筋の下に付箋を1列に並べる */
+@media (max-width: ${w}px) {
+  .export #board { width: auto; }
+  .export #topbar { height: auto; min-height: 56px; padding: 8px 16px; flex-wrap: wrap; gap: 2px 12px; }
+  .export #world { width: auto !important; height: auto !important; max-width: 860px; margin: 0 auto; padding: 16px; }
+  .export #wires { display: none; }
+  .export .main-card, .export .sticky { position: relative !important; inset: auto !important; width: auto !important; margin: 0 0 20px; }
+  .export .main-card { padding: 16px; }
+  .export .main-card::before { display: none; }
+  .export .st-body { max-height: none !important; height: auto !important; }
+  .export .diagram-box svg, .export .chart-box svg { max-width: 100%; height: auto; }
+}`;
+
+async function snapshotHtml() {
+  // 先に読む：サーバーが止まっていたら、付箋を開いたままにせずここで失敗する
+  const css = await fetch('style.css').then((r) => { if (!r.ok) throw new Error(r.status); return r.text(); });
+  // たたんだ付箋も中身ごと残す。開いて描き直し、図とグラフを描き終えるまで待つ
+  const folded = S.order.filter((k) => S.stickies[k].folded);
+  folded.forEach((k) => { S.stickies[k].folded = false; });
+  if (folded.length) renderAll();
+  for (let i = 0; i < 50 && world.querySelector('.diagram-box:empty, .chart-box:empty'); i++) await new Promise((r) => setTimeout(r, 100));
+  const copy = world.cloneNode(true);
+  // メモの文字は textarea の value にあって HTML には写らないので、div に置き換える
+  const memos = world.querySelectorAll('textarea.memo-edit');
+  copy.querySelectorAll('textarea.memo-edit').forEach((t, i) => t.replaceWith(el('div', 'md memo-view', memos[i].value)));
+  copy.querySelectorAll('.st-input, .st-btn, .btn-mini, .btn-run, .st-resize, .st-resize-x, .st-resize-y, .msg.thinking').forEach((e) => e.remove());
+  copy.querySelectorAll('[contenteditable]').forEach((e) => e.removeAttribute('contenteditable'));
+  copy.querySelectorAll('.focused').forEach((e) => e.classList.remove('focused'));
+  const boxes = [...world.children].filter((e) => e !== wires && e.style.display !== 'none');
+  const w = Math.max(...boxes.map((e) => e.offsetLeft + e.offsetWidth)) + 60;
+  const h = Math.max(...boxes.map((e) => e.offsetTop + e.offsetHeight)) + 60;
+  copy.style.cssText = `transform: none; width: ${w}px; height: ${h}px;`;
+  folded.forEach((k) => { if (S.stickies[k]) S.stickies[k].folded = true; });
+  if (folded.length) renderAll();
+  const title = escHtml(boardTitle || 'understand-mode');
+  return `<!doctype html>
+<html lang="ja"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src data:">
+<title>${title}</title>
+<style>${css}${EXPORT_CSS(w)}</style></head>
+<body class="export"><header id="topbar"><strong class="brand">understand-mode</strong><span class="muted-on-dark">${title}（${escHtml(new Date().toLocaleString('ja-JP'))} に書き出し）</span></header>
+<main id="board">${copy.outerHTML}</main></body></html>
+`;
+}
+
+// understand-<題名>-<YYYYMMDD-HHmm>.html。ファイル名に使えない文字と空白は - にする
+function exportName() {
+  const d = new Date(), p = (n) => String(n).padStart(2, '0');
+  const name = (boardTitle.replace(/[\\/:*?"<>|\s\x00-\x1f]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 60)) || 'board';
+  return `understand-${name}-${d.getFullYear()}${p(d.getMonth() + 1)}${p(d.getDate())}-${p(d.getHours())}${p(d.getMinutes())}.html`;
+}
+
+async function exportHtml() {
+  const a = el('a');
+  a.href = URL.createObjectURL(new Blob([await snapshotHtml()], { type: 'text/html' }));
+  a.download = exportName();
+  document.body.append(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 10000);
+}
+
+// Claudeが答えている途中の付箋を写さないよう、待っている間は押せなくする
+let exporting = false;
+function refreshExport() {
+  const busy = pendingCount > 0 || exporting;
+  ['#btn-export', '#btn-artitail', '#ret-export'].forEach((s) => { $(s).disabled = busy; });
+}
+async function withExport(fn) {
+  if (pendingCount > 0 || exporting) return false;
+  exporting = true; refreshExport();
+  try { await fn(); return true; }
+  catch (_) { notice('書き出せませんでした（サーバーが止まっていませんか？）', null, true); return false; }
+  finally { exporting = false; refreshExport(); }
+}
+
+function notice(text, link, isError) {
+  const n = $('#notice');
+  n.innerHTML = '';
+  n.className = 'notice' + (isError ? ' error' : '');
+  if (link) { const a = el('a', null, text); a.href = link; a.target = '_blank'; a.rel = 'noopener noreferrer'; n.append(a); }
+  else n.append(el('span', null, text));
+  const x = el('button', null, '×'); x.setAttribute('aria-label', '閉じる'); x.onclick = () => { n.hidden = true; };
+  n.append(x);
+  n.hidden = false;
+}
+
+$('#btn-export').onclick = () => withExport(exportHtml);
+$('#btn-artitail').onclick = () => withExport(async () => {
+  notice('ArtiTail に送っています…');
+  const r = await post('/api/artitail', { html: await snapshotHtml(), title: boardTitle });
+  if (r.ok) notice('ArtiTail に送りました（クリックで開く）', r.viewUrl);
+  else notice(r.error || '送れませんでした', null, true);
+});
+
 // ---------------- 理解を終える ----------------
 $('#btn-finish').onclick = () => {
   const list = $('#ret-list');
@@ -930,6 +1038,10 @@ $('#btn-draft').onclick = async () => {
 };
 
 async function finishWith(text) {
+  if ($('#ret-export').checked) {
+    if (pendingCount > 0) { alert('Claudeの回答を待ってから書き出してください。'); return; }
+    if (!await withExport(exportHtml)) { alert('書き出せなかったので、閉じるのをやめました。'); return; }
+  }
   const r = await post('/api/return', { text });
   if (!r.ok) { alert(r.error || '送れませんでした'); return; }
   try { sessionStorage.removeItem(STORE_KEY); } catch (_) {}

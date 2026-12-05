@@ -34,6 +34,7 @@ sequenceDiagram
 | `skill/understand/SKILL.md` | Claude Code のスキル本体。起動・図のモード（`-1`/`-2`）・「終わった」後の手順。`${CLAUDE_SKILL_DIR}` と `${CLAUDE_SESSION_ID}` を使う |
 | `skill/understand/pr-guide.md` | 依頼文がPR・ブランチのときの、説明文書の作り方 |
 | `skill/understand/app/server.js` | ローカルサーバー。依存パッケージなし（Node 18+ 標準のみ）。設定ファイルを持たない |
+| `skill/understand/app/artitail.js` | 書き出したボードを ArtiTail に送る（`~/.understand-mode/artitail-url` があるときだけ）。Node の fetch / FormData で `POST <送り先>/api/artifacts` |
 | `skill/understand/app/public/` | 画面（素の JS。ビルドなし）。`favicon.svg` は方眼の上の虫めがね（紙・方眼・付箋の黄とインクの紺で、アプリと同じ色）。見た目は方眼ノート風 |
 | `skill/understand/app/public/vendor/` | marked 12.0.2 / DOMPurify 3.4.17 / mermaid 12.3.0 / vega 6.4.0 / vega-lite 6.5.0 / vega-embed 7.3.0（オフラインで動くよう同梱。ライセンス同梱） |
 | `dev/` | 開発用（モック、e2e、SQL実行のテスト、サンプルPR作成、スキルのリンク）。デモの題材は作り話です |
@@ -55,10 +56,11 @@ sequenceDiagram
 | API | 内容 |
 | --- | --- |
 | （全API共通） | 起動ごとに作る合言葉を照合する。`Host` と `Origin` も見て、別のページ・別のプロセスからの操作を断る（`denyReason()`）。合言葉はURLの `?t=` でブラウザに渡し、画面は `X-Understand-Token` ヘッダで返す |
-| `GET /api/init` | `main.md`・題名・プロジェクト名・セッションの有無・`stickies.json`（最大5件。`text` が文字列のものだけ） |
+| `GET /api/init` | `main.md`・題名・プロジェクト名・セッションの有無・`stickies.json`（最大5件。`text` が文字列のものだけ）・ArtiTail の送り先があるか（`artitail`） |
 | `POST /api/ask` | 付箋の質問。初回は `{action, anchor, question, sessionId(親), continueSession:false}` で親から**分岐**。続きは `{followUp, sessionId(この付箋), continueSession:true}` で同じセッションに積む |
 | `POST /api/runsql` | SQLの実行。参照だけのSQLか検査し、「いつものやり方で実行して」と頼む。**どの道具を使うかは指定しない**（`--allowedTools` を渡さないので、その人が普段 Claude Code に与えている許可がそのまま使われる）。` ```json {columns, rows}` と ` ```vega-lite`（data は書かせない）を返させる |
 | `POST /api/draft` | 返す文の下書き。分岐せず、メモだけを渡して軽いモデル（既定 sonnet）で作る |
+| `POST /api/artitail` | `{html, title}` を ArtiTail に送り、`{ok, viewUrl}` を返す。送るのは `artitail.js`（下の「ArtiTail に送る」） |
 | `POST /api/return` | `return.md` を書き、このサーバーが作った分岐セッションの `.jsonl` を削除して終了 |
 
 ### セッションの木
@@ -82,6 +84,20 @@ sequenceDiagram
 - `-p` モードでは、許可が必要なツールはそもそも拒否される。
 - 分身への指示は `SYSTEM_APPEND`（`--append-system-prompt`）。答え方・図・SQL書式・コード抜粋の書式・「本筋への影響：」の書き方を決めている。
 - 各アクションの指示文は `ACTION_PROMPTS`（question / detail / term / diagram / data / review）。
+
+### 書き出し・ArtiTail に送る
+
+- 書き出しは画面だけで作る（`snapshotHtml`）。`#world` を写し、図とグラフは描き終えた SVG のまま入れる。スクリプトもライブラリも入れず、`<meta>` の CSP で外のものを読ませない（`default-src 'none'`）。
+  - たたんだ付箋は一度開いて描き直し、図とグラフを描き終えてから写す。終わったら元のたたみ方に戻す。
+  - メモは `textarea` の `value` にあって HTML に写らないので、`div` に置き換える。入力欄・ボタン・つまみは消す。
+  - ボードの幅（付箋の右端＋余白）より狭い画面では、本筋の下に付箋を1列に並べ、線を消す（`@media (max-width: <ボードの幅>px)`）。ArtiTail の右側の枠（約1035px）や iPhone はこちらになる。
+  - Claudeが答えている途中は「書き出す」「ArtiTail に送る」「書き出してから閉じる」を押せない（`refreshExport`）。
+- ArtiTail に送るのは `artitail.js`。画面が作った HTML を `/api/artitail` で受け取り、`POST <送り先>/api/artifacts`（`title`・`tags=understand`・`index.html`）にする。
+  - 送り先は `~/.understand-mode/artitail-url` の1行目。http(s) だけで、空白・制御文字・`?`・`#` は断る。`HOME` が相対なら読まない。
+  - 文字はすべて普通のフォームの値で送る（値からファイルを読まない）。`Origin` は送り先のオリジンを名乗る（ArtiTail は別のオリジンの書き込みを断る）。リダイレクトは追わない。30秒で諦める。
+  - Node の fetch は環境変数のプロキシを使わない。`NODE_USE_ENV_PROXY`（または `--use-env-proxy`）のときだけ使うので、そのときは送らない。
+  - 返ってきた `view_url` が送り先で始まるときだけ見せる。断られたときの理由は200字まで、手元のパスは伏せる。
+  - 送ったIDはサーバーが動いているあいだだけ覚え、送り直しは新しい版にする（ArtiTail で消されていたら新しく作る）。
 
 ## 見た目（方眼ノート風）
 
@@ -160,6 +176,8 @@ vega-lite のメジャーを上げたら、`app.js` の `$schema` の既定値�
 | 本筋の図とグラフを確認 | `npm run mock -- 4502 dev/fixtures/sample-figures.md` を動かしたまま `npm run test:figures` |
 | 全体像の付箋を確認 | `npm run mock -- 4503 dev/fixtures/sample-main.md dev/fixtures/sample-stickies.json` を動かしたまま `npm run test:overview` |
 | SQL実行まわりを確認 | `npm run test:sql`（Claudeもデータベースも使わない。道具を指定していないこと、承認前は実行させないこと、参照以外のSQLを弾くことを見る） |
+| 書き出しを確認 | `npm run mock -- 4504 dev/fixtures/sample-main.md` を動かしたまま `npm run test:export`（ArtiTail も見るなら、先に `~/.understand-mode/artitail-url` を置いてから mock を起動） |
+| ArtiTail に送るところを確認 | `npm run test:artitail`（手元の小さなサーバーに送る。`-- http://localhost:8080` を足すと、`artitail -dev` にも送る） |
 | 本物の Claude Code で試す | `npm run link` で `~/.claude/skills/understand` にリンクし、Claude Code を開き直す |
 | PRモードを試す | `npm run pr-demo` でサンプルリポジトリを作り、そこで `/understand このPRを理解したい` |
 
