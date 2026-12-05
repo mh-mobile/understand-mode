@@ -919,12 +919,13 @@ body.export { overflow: auto; height: auto; }
 }`;
 
 async function snapshotHtml() {
+  // 先に読む：サーバーが止まっていたら、付箋を開いたままにせずここで失敗する
+  const css = await fetch('style.css').then((r) => { if (!r.ok) throw new Error(r.status); return r.text(); });
   // たたんだ付箋も中身ごと残す。開いて描き直し、図とグラフを描き終えるまで待つ
   const folded = S.order.filter((k) => S.stickies[k].folded);
   folded.forEach((k) => { S.stickies[k].folded = false; });
   if (folded.length) renderAll();
   for (let i = 0; i < 50 && world.querySelector('.diagram-box:empty, .chart-box:empty'); i++) await new Promise((r) => setTimeout(r, 100));
-  const css = await fetch('style.css').then((r) => r.text());
   const copy = world.cloneNode(true);
   // メモの文字は textarea の value にあって HTML には写らないので、div に置き換える
   const memos = world.querySelectorAll('textarea.memo-edit');
@@ -972,9 +973,11 @@ function refreshExport() {
   ['#btn-export', '#btn-artitail', '#ret-export'].forEach((s) => { $(s).disabled = busy; });
 }
 async function withExport(fn) {
-  if (pendingCount > 0 || exporting) return;
+  if (pendingCount > 0 || exporting) return false;
   exporting = true; refreshExport();
-  try { await fn(); } finally { exporting = false; refreshExport(); }
+  try { await fn(); return true; }
+  catch (_) { notice('書き出せませんでした（サーバーが止まっていませんか？）', null, true); return false; }
+  finally { exporting = false; refreshExport(); }
 }
 
 function notice(text, link, isError) {
@@ -1037,7 +1040,7 @@ $('#btn-draft').onclick = async () => {
 async function finishWith(text) {
   if ($('#ret-export').checked) {
     if (pendingCount > 0) { alert('Claudeの回答を待ってから書き出してください。'); return; }
-    await withExport(exportHtml);
+    if (!await withExport(exportHtml)) { alert('書き出せなかったので、閉じるのをやめました。'); return; }
   }
   const r = await post('/api/return', { text });
   if (!r.ok) { alert(r.error || '送れませんでした'); return; }
